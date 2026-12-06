@@ -37,6 +37,8 @@ data class JobStatus(
     val exited: Int,
     val total: Int,
     val model: String?,
+    val confidence: String? = null,      // yuqori | o'rta | past
+    val warnings: List<String> = emptyList(),
 )
 
 class Api(private val baseUrl: String) {
@@ -82,6 +84,8 @@ class Api(private val baseUrl: String) {
             val counts = linkedMapOf<String, Int>()
             var entered = 0; var exited = 0; var total = 0
             var model: String? = null
+            var confidence: String? = null
+            val warnings = mutableListOf<String>()
             val res = j.optJSONObject("result")
             if (res != null) {
                 val turlar = res.getJSONObject("turlar")
@@ -89,12 +93,17 @@ class Api(private val baseUrl: String) {
                 val jami = res.getJSONObject("jami")
                 entered = jami.getInt("kirdi"); exited = jami.getInt("chiqdi"); total = jami.getInt("sof")
                 model = res.optString("model")
+                confidence = res.optString("ishonch").ifEmpty { null }
+                res.optJSONArray("ogohlantirishlar")?.let { arr ->
+                    for (i in 0 until arr.length()) warnings.add(arr.getString(i))
+                }
             }
             JobStatus(
                 status = j.getString("status"),
                 progress = j.optDouble("progress", 0.0).toFloat(),
                 error = if (j.isNull("error")) null else j.optString("error"),
                 counts = counts, entered = entered, exited = exited, total = total, model = model,
+                confidence = confidence, warnings = warnings,
             )
         }
     }

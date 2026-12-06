@@ -1,0 +1,8 @@
+# Tiqilinch va to'silishga moslangan ByteTrack sozlamasi
+tracker_type: bytetrack
+track_high_thresh: 0.25   # ishonchli topilmalar (standart 0.5) - qisman ko'ringan hayvonlar uchun past
+track_low_thresh: 0.05    # to'silgan hayvonni ham kuzatishda davom etish
+new_track_thresh: 0.3     # yangi hayvon ochish chegarasi
+track_buffer: 90          # hayvon ~3 soniya ko'rinmay qolsa ham ID saqlanadi (standart 30)
+match_thresh: 0.85        # kadrlar orasida moslashtirish
+fuse_score: True

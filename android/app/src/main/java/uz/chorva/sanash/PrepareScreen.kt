@@ -167,6 +167,22 @@ fun ResultScreen(jobId: String, onDone: () -> Unit) {
                     }
                 }
                 Text("Kirdi: ${s.entered}   •   Qaytib chiqdi: ${s.exited}")
+                s.confidence?.let { c ->
+                    val col = when (c) {
+                        "yuqori" -> Color(0xFF2E7D32)
+                        "past" -> MaterialTheme.colorScheme.error
+                        else -> Color(0xFFE65100)
+                    }
+                    Text("Sanoqqa ishonch: ${c.uppercase()}", color = col, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                }
+                if (s.warnings.isNotEmpty()) {
+                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3E0)), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Diqqat:", fontWeight = FontWeight.Bold)
+                            s.warnings.forEach { Text("• $it", fontSize = 14.sp) }
+                        }
+                    }
+                }
                 if (s.model?.startsWith("yolo-world") == true) {
                     Text(
                         "O'qitishsiz model ishlatildi: qo'zilar o'lchami bo'yicha aniqlandi, natija taxminiy.",
