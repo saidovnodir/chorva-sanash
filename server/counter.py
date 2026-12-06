@@ -217,10 +217,12 @@ def enhance(frame):
 
 
 class LivestockCounter:
-    def __init__(self, weights: str, conf: float = 0.25, imgsz: int = 1280, lamb_ratio: float = 0.55):
+    def __init__(self, weights: str, conf: float = 0.25, imgsz: int = 1280, lamb_ratio: float = 0.55,
+                 frame_step: int = 1):
         from ultralytics import YOLO
 
         self.weights = weights
+        self.frame_step = max(1, int(frame_step))  # CPU'da har 2-kadrni tahlil qilish (tezlik uchun)
         self.conf = conf
         self.imgsz = imgsz
         self.is_world = "world" in weights.lower()
@@ -266,7 +268,7 @@ class LivestockCounter:
         cap = cv2.VideoCapture(video_path)
         if not cap.isOpened():
             raise ValueError("Videoni ochib bo'lmadi")
-        fps = cap.get(cv2.CAP_PROP_FPS) or 25
+        fps = (cap.get(cv2.CAP_PROP_FPS) or 25) / self.frame_step
         n_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or 0
 
         self._reset_tracker()
@@ -277,11 +279,15 @@ class LivestockCounter:
         tracker = TRACKER_YAML if os.path.exists(TRACKER_YAML) else "bytetrack.yaml"
 
         i = -1
+        raw = -1
         try:
             while True:
                 ok, frame = cap.read()
                 if not ok:
                     break
+                raw += 1
+                if raw % self.frame_step:
+                    continue
                 i += 1
                 img, brightness = enhance(frame)
                 h, w = img.shape[:2]
@@ -310,7 +316,7 @@ class LivestockCounter:
                     writer.write(img)
 
                 if on_progress and n_frames and i % 10 == 0:
-                    on_progress(min(i / n_frames, 0.99))
+                    on_progress(min(raw / n_frames, 0.99))
         finally:
             cap.release()
             if writer is not None:

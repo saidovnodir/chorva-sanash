@@ -26,7 +26,15 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
 DATA = Path(os.environ.get("DATA_DIR", "data"))
-WEIGHTS = os.environ.get("MODEL_WEIGHTS", "yolov8x-worldv2.pt")  # o'qitishsiz model; o'qitilgan bo'lsa: best.pt
+try:
+    import torch
+    HAS_GPU = torch.cuda.is_available()
+except Exception:
+    HAS_GPU = False
+# Videokarta bo'lsa katta va aniq model, bo'lmasa (oddiy kompyuter) kichik va tez model
+WEIGHTS = os.environ.get("MODEL_WEIGHTS", "yolov8x-worldv2.pt" if HAS_GPU else "yolov8s-worldv2.pt")
+IMGSZ = int(os.environ.get("IMGSZ", "1280" if HAS_GPU else "960"))
+FRAME_STEP = int(os.environ.get("FRAME_STEP", "1" if HAS_GPU else "2"))
 LAMB_RATIO = float(os.environ.get("LAMB_RATIO", "0.55"))  # qo'zi = qo'ylar o'rtachasidan shuncha kichik
 (DATA / "videos").mkdir(parents=True, exist_ok=True)
 (DATA / "results").mkdir(parents=True, exist_ok=True)
@@ -56,7 +64,8 @@ def load_jobs() -> None:
 def worker() -> None:
     from counter import LivestockCounter
 
-    counter = LivestockCounter(WEIGHTS, lamb_ratio=LAMB_RATIO)
+    counter = LivestockCounter(WEIGHTS, imgsz=IMGSZ, lamb_ratio=LAMB_RATIO, frame_step=FRAME_STEP)
+    print(f"Model tayyor: {WEIGHTS}, GPU: {HAS_GPU}, imgsz={IMGSZ}, har {FRAME_STEP}-kadr", flush=True)
     while True:
         job_id = q.get()
         job = jobs[job_id]
@@ -85,7 +94,7 @@ def startup() -> None:
 
 @app.get("/health")
 def health():
-    return {"ok": True, "navbatda": q.qsize(), "model": WEIGHTS}
+    return {"ok": True, "navbatda": q.qsize(), "model": WEIGHTS, "gpu": HAS_GPU}
 
 
 @app.post("/videos")

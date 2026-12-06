@@ -4,4 +4,4 @@ python-multipart>=0.0.9
 ultralytics>=8.3
 opencv-python-headless>=4.9
 lap>=0.5
-git+https://github.com/ultralytics/CLIP.git
+openai-clip

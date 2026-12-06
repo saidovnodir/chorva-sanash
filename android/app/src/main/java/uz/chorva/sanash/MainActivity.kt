@@ -8,7 +8,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Videocam
@@ -16,23 +19,28 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 sealed class Screen {
     data object Home : Screen()
     data object Record : Screen()
     data class Prepare(val uri: Uri) : Screen()
-    data class Result(val jobId: String) : Screen()
+    data class Processing(val uri: Uri, val horizontal: Boolean, val pos: Float) : Screen()
+    data class Result(val result: CountResult, val uri: Uri?) : Screen()
 }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF2E7D32))) {
+            MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF2E7D32))) {
                 Surface(Modifier.fillMaxSize()) { App() }
             }
         }
@@ -48,6 +56,7 @@ fun App() {
         Screen.Home -> HomeScreen(
             onRecord = { screen = Screen.Record },
             onPicked = { screen = Screen.Prepare(it) },
+            onOpen = { screen = Screen.Result(it, null) },
         )
         Screen.Record -> RecordScreen(
             onRecorded = { screen = Screen.Prepare(it) },
@@ -55,34 +64,39 @@ fun App() {
         )
         is Screen.Prepare -> PrepareScreen(
             uri = s.uri,
-            onUploaded = { screen = Screen.Result(it) },
+            onStart = { h, p -> screen = Screen.Processing(s.uri, h, p) },
             onBack = { screen = Screen.Home },
         )
+        is Screen.Processing -> ProcessingScreen(
+            uri = s.uri, horizontal = s.horizontal, pos = s.pos,
+            onDone = { screen = Screen.Result(it, s.uri) },
+            onCancel = { screen = Screen.Prepare(s.uri) },
+        )
         is Screen.Result -> ResultScreen(
-            jobId = s.jobId,
+            r = s.result,
+            onRecount = s.uri?.let { u -> { screen = Screen.Prepare(u) } },
             onDone = { screen = Screen.Home },
         )
     }
 }
 
 @Composable
-fun HomeScreen(onRecord: () -> Unit, onPicked: (Uri) -> Unit) {
+fun HomeScreen(onRecord: () -> Unit, onPicked: (Uri) -> Unit, onOpen: (CountResult) -> Unit) {
     val ctx = LocalContext.current
-    var url by remember { mutableStateOf(Prefs.serverUrl(ctx)) }
-
+    val history = remember { History.load(ctx) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onPicked(uri)
     }
 
     Column(
-        Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(24.dp))
-        Text("Chorva sanash", fontSize = 30.sp, fontWeight = FontWeight.Bold)
-        Text("Qo'y, qo'zi va echkilarni darvozadan o'tish videosi bo'yicha sanaydi")
         Spacer(Modifier.height(16.dp))
+        Text("Chorva sanash", fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        Text("Qo'y va qo'zilarni darvozadan o'tish videosi bo'yicha sanaydi. Internet kerak emas.")
+        Spacer(Modifier.height(8.dp))
 
         Button(onClick = onRecord, modifier = Modifier.fillMaxWidth().height(72.dp)) {
             Icon(Icons.Default.Videocam, null)
@@ -98,22 +112,42 @@ fun HomeScreen(onRecord: () -> Unit, onPicked: (Uri) -> Unit) {
             Text("Galereyadan video tanlash", fontSize = 18.sp)
         }
 
-        Spacer(Modifier.weight(1f))
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
-                Text("Videoga olish bo'yicha maslahat", fontWeight = FontWeight.Bold)
-                Text("• Telefonni shtativga qo'ying, qo'lda ushlamang\n" +
-                     "• Darvozaga yuqoridan qiya burchakda qarating\n" +
-                     "• Hayvonlar 1–3 tadan o'tadigan tor yo'lak tanlang\n" +
-                     "• Kunduzi, yorug'da oling")
+                Text("Yaxshi natija uchun", fontWeight = FontWeight.Bold)
+                Text(
+                    "• Telefonni shtativga yoki ustunga mahkamlang\n" +
+                        "• Darvozaga TEPADAN qarating (2,5–4 m balandlikdan)\n" +
+                        "• Yo'lakni 1–1,5 m ga toraytiring\n" +
+                        "• Kunduzi, yorug'da oling"
+                )
             }
         }
-        OutlinedTextField(
-            value = url,
-            onValueChange = { url = it; Prefs.setServerUrl(ctx, it) },
-            label = { Text("Server manzili") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
+
+        if (history.isNotEmpty()) {
+            Text("Oxirgi sanoqlar", fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth())
+            val fmt = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()) }
+            history.take(15).forEach { r ->
+                Card(Modifier.fillMaxWidth().clickable { onOpen(r) }) {
+                    Row(
+                        Modifier.padding(14.dp).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text(fmt.format(Date(r.timestamp)), fontSize = 14.sp)
+                            Text("Ishonch: ${r.confidence}", fontSize = 13.sp, color = confidenceColor(r.confidence))
+                        }
+                        Text("${r.total} ta", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
     }
+}
+
+fun confidenceColor(c: String) = when (c) {
+    "yuqori" -> Color(0xFF2E7D32)
+    "past" -> Color(0xFFC62828)
+    else -> Color(0xFFE65100)
 }

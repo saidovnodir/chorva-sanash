@@ -1,10 +1,24 @@
-# Chorva sanash: qo'y, qo'zi va echkini videodan sanash
+# Chorva sanash: qo'y va qo'zilarni videodan sanash
 
-```
-android/   Android ilova: videoga olish yoki galereyadan tanlash, chiziq belgilash, yuklash, natija
-server/    Server: videoni qabul qiladi, YOLO + ByteTrack bilan sanaydi
-```
+**Ilova hammasini telefonning o'zida bajaradi:** server, internet yoki kompyuter kerak emas.
+APK fayl: GitHub'dagi **Releases** bo'limida (`ChorvaSanash.apk`).
 
+## Ilova qanday ishlaydi
+1. **Videoga olish** (ilova ichidagi kamera) yoki **galereyadan tanlash**.
+2. Videoning kadrida **qizil sanash chizig'i** belgilanadi.
+3. **Sanashni boshlash** bosiladi: telefon videoni kadrma-kadr tahlil qiladi (jonli ko'rinish bilan).
+4. **Natija:** qo'y va qo'zi soni, jami, kirgan va qaytib chiqqanlar, **sanoqqa ishonch darajasi** va ogohlantirishlar.
+5. Natijalar telefonda saqlanadi ("Oxirgi sanoqlar").
+
+**Model:** `android/app/src/main/assets/model.onnx` (YOLO11n, COCO). Hozircha qo'yni taniydi, qo'zi o'lchamidan ajratiladi.
+Echkini ham taniydigan model o'qitilgach (`server/train.py` yoki Colab daftari), uni ONNX'ga eksport qilib
+(`yolo export model=best.pt format=onnx imgsz=640 opset=12`), `model.onnx` o'rniga qo'yiladi va
+`labels.txt` fayliga sinf nomlari yoziladi (har qatorda bittadan: qoy, qozi, echki).
+
+---
+
+## Qo'shimcha: server rejimi (ixtiyoriy, kelajak uchun)
+`server/` papkasida kompyuterda ishlaydigan, aniqroq (YOLO-World) sanaydigan server bor.
 ## 1. Serverni ishga tushirish
 
 Kompyuterda Python 3.10+ bo'lishi kerak. NVIDIA videokarta bo'lsa tezroq ishlaydi, bo'lmasa CPU'da ham ishlaydi (sekinroq).

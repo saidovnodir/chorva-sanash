@@ -7,3 +7,5 @@ android/build/
 android/app/build/
 android/local.properties
 .idea/
+server/venv/
+*.mp4
