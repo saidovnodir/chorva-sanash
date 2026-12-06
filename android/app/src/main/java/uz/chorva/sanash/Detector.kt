@@ -37,6 +37,12 @@ class Detector(context: Context) : AutoCloseable {
     val isCoco: Boolean
     private val classIds: IntArray
 
+    /** Model sozlamalari (assets/model_config.txt): ishonch chegaralari va tahlil tezligi */
+    val minConf: Float
+    val highConf: Float
+    val newConf: Float
+    val analyzeFps: Float
+
     private val input = ByteBuffer.allocateDirect(4 * 3 * size * size).order(ByteOrder.nativeOrder()).asFloatBuffer()
     private val pixels = IntArray(size * size)
     private val canvasBmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -58,6 +64,16 @@ class Detector(context: Context) : AutoCloseable {
         isCoco = numClasses == 80
         labels = if (isCoco) mapOf(18 to "qoy") else readLabels(context, numClasses)
         classIds = labels.keys.sorted().toIntArray()
+
+        val cfg = try {
+            context.assets.open("model_config.txt").bufferedReader().readLines()
+                .mapNotNull { l -> l.split("=").takeIf { it.size == 2 }?.let { it[0].trim() to it[1].trim() } }
+                .toMap()
+        } catch (e: Exception) { emptyMap() }
+        minConf = cfg["min_conf"]?.toFloatOrNull() ?: 0.1f
+        highConf = cfg["high_conf"]?.toFloatOrNull() ?: 0.25f
+        newConf = cfg["new_conf"]?.toFloatOrNull() ?: 0.3f
+        analyzeFps = cfg["analyze_fps"]?.toFloatOrNull() ?: 12f
     }
 
     private fun readLabels(context: Context, n: Int): Map<Int, String> {
@@ -78,7 +94,7 @@ class Detector(context: Context) : AutoCloseable {
     }
 
     /** Kadrdagi hayvonlarni topadi. Qaytaradi: topilmalar va kadr yorqinligi (0..255). */
-    fun detect(bmp: Bitmap, minConf: Float = 0.1f): Pair<List<Detection>, Float> {
+    fun detect(bmp: Bitmap): Pair<List<Detection>, Float> {
         val w = bmp.width
         val h = bmp.height
 

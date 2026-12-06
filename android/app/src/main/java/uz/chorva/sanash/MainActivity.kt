@@ -95,7 +95,7 @@ fun HomeScreen(onRecord: () -> Unit, onPicked: (Uri) -> Unit, onOpen: (CountResu
     ) {
         Spacer(Modifier.height(16.dp))
         Text("Chorva sanash", fontSize = 30.sp, fontWeight = FontWeight.Bold)
-        Text("Qo'y va qo'zilarni darvozadan o'tish videosi bo'yicha sanaydi. Internet kerak emas.")
+        Text("Qo'y, qo'zi va echkilarni darvozadan o'tish videosi bo'yicha sanaydi. Internet kerak emas.")
         Spacer(Modifier.height(8.dp))
 
         Button(onClick = onRecord, modifier = Modifier.fillMaxWidth().height(72.dp)) {

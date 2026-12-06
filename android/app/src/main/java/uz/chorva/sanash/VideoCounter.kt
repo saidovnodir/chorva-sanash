@@ -45,15 +45,14 @@ class VideoCounter(private val context: Context) {
                 retr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toIntOrNull() ?: 0
             else 0
             val fps = if (frameCount > 0 && durMs > 0) frameCount * 1000f / durMs else 30f
-            val step = max(1, (fps / 12f).roundToInt())   // sekundiga ~12 kadr tahlil qilinadi
-            val effFps = fps / step
-
             Detector(context).use { det ->
+                val step = max(1, (fps / det.analyzeFps).roundToInt())   // sekundiga ~10-12 kadr tahlil qilinadi
+                val effFps = fps / step
                 val lambRatio = if (det.labels.values.contains("qozi")) 0f else 0.55f
                 val labels = det.labels.values.distinct().toMutableList()
                 if (lambRatio > 0f && "qozi" !in labels) labels.add(min(1, labels.size), "qozi")
 
-                val tracker = Tracker(maxAge = max(10, (effFps * 3).roundToInt()))
+                val tracker = Tracker(maxAge = max(10, (effFps * 3).roundToInt()), highConf = det.highConf, newConf = det.newConf)
                 val lc = LineCounter(horizontal, position, lambRatio)
                 val stats = ConditionStats()
                 var idx = 0
@@ -66,7 +65,7 @@ class VideoCounter(private val context: Context) {
                         TrackBox(it.id, det.labels[it.cls] ?: "?", it.conf, it.box[0], it.box[1], it.box[2], it.box[3])
                     }
                     lc.update(idx, bmp.width, bmp.height, boxes)
-                    stats.update(brightness, dets.filter { it.conf >= 0.25f })
+                    stats.update(brightness, dets.filter { it.conf >= det.highConf })
                     if (idx % 4 == 0) {
                         onProgress(Progress(fraction, preview(bmp, boxes, lc), lc.liveCounts()))
                     }
@@ -94,7 +93,7 @@ class VideoCounter(private val context: Context) {
                     }
                 } else {
                     val totalUs = durMs * 1000
-                    val dtUs = (1_000_000 / 12f).toLong()
+                    val dtUs = (1_000_000 / det.analyzeFps).toLong()
                     var t = 0L
                     while (t < totalUs) {
                         retr.getFrameAtTime(t, MediaMetadataRetriever.OPTION_CLOSEST)?.let {

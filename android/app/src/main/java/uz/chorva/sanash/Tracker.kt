@@ -16,7 +16,12 @@ class Track(val id: Int, var box: FloatArray, var conf: Float, var cls: Int) {
  * 1-bosqich: ishonchli topilmalar, 2-bosqich: past ishonchli (qisman to'silgan) topilmalar.
  * Hayvon maxAge kadr ko'rinmay qolsa ham raqami saqlanadi.
  */
-class Tracker(private val maxAge: Int = 36, private val minHits: Int = 2) {
+class Tracker(
+    private val maxAge: Int = 36,
+    private val minHits: Int = 2,
+    private val highConf: Float = 0.25f,
+    private val newConf: Float = 0.3f,
+) {
     private val tracks = ArrayList<Track>()
     private var nextId = 1
 
@@ -25,8 +30,8 @@ class Tracker(private val maxAge: Int = 36, private val minHits: Int = 2) {
             t.pred = floatArrayOf(t.box[0] + t.vx, t.box[1] + t.vy, t.box[2] + t.vx, t.box[3] + t.vy)
         }
         val matched = HashSet<Int>()
-        val unmatchedHigh = match(dets.filter { it.conf >= 0.25f }, matched)
-        match(dets.filter { it.conf < 0.25f }, matched)
+        val unmatchedHigh = match(dets.filter { it.conf >= highConf }, matched)
+        match(dets.filter { it.conf < highConf }, matched)
 
         for ((i, t) in tracks.withIndex()) {
             if (i !in matched) {
@@ -36,7 +41,7 @@ class Tracker(private val maxAge: Int = 36, private val minHits: Int = 2) {
         }
         tracks.removeAll { it.miss > maxAge }
         for (d in unmatchedHigh) {
-            if (d.conf >= 0.3f) tracks.add(Track(nextId++, floatArrayOf(d.x1, d.y1, d.x2, d.y2), d.conf, d.cls))
+            if (d.conf >= newConf) tracks.add(Track(nextId++, floatArrayOf(d.x1, d.y1, d.x2, d.y2), d.conf, d.cls))
         }
         return tracks.filter { it.miss == 0 && it.hits >= minHits }
     }

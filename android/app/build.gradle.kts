@@ -60,3 +60,12 @@ dependencies {
     // Telefonning o'zida sun'iy intellekt (internetsiz)
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 }
+
+// GitHub'da (CI) yig'ishdan oldin qo'y va echkini taniydigan modelni tayyorlash
+val prepareModel by tasks.registering(Exec::class) {
+    onlyIf { System.getenv("CI") == "true" }
+    workingDir = rootProject.projectDir.parentFile
+    commandLine("bash", "tools/prepare_model.sh")
+    isIgnoreExitValue = true
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(prepareModel) }
