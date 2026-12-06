@@ -26,6 +26,14 @@ object History {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, arr.toString()).apply()
     }
 
+    /** Tuzatilgan natijani saqlash (vaqt belgisi bo'yicha almashtiriladi) */
+    fun update(ctx: Context, r: CountResult) {
+        val list = load(ctx).map { if (it.timestamp == r.timestamp) r else it }
+        val arr = JSONArray()
+        list.forEach { arr.put(toJson(it)) }
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, arr.toString()).apply()
+    }
+
     private fun toJson(r: CountResult) = JSONObject().apply {
         put("counts", JSONObject().apply { r.counts.forEach { (k, v) -> put(k, v) } })
         put("entered", r.entered)
@@ -36,6 +44,8 @@ object History {
         put("note", r.modelNote ?: "")
         put("seconds", r.videoSeconds.toDouble())
         put("ts", r.timestamp)
+        put("corrected", r.corrected)
+        put("mode", r.mode)
     }
 
     private fun fromJson(o: JSONObject): CountResult {
@@ -53,6 +63,8 @@ object History {
             modelNote = o.optString("note").ifEmpty { null },
             videoSeconds = o.optDouble("seconds", 0.0).toFloat(),
             timestamp = o.getLong("ts"),
+            corrected = o.optBoolean("corrected", false),
+            mode = o.optString("mode", "video"),
         )
     }
 }

@@ -4,6 +4,7 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import ai.onnxruntime.TensorInfo
+import ai.onnxruntime.providers.NNAPIFlags
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -12,8 +13,11 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Rect
+import android.util.Log
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.util.EnumSet
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -23,12 +27,16 @@ class Detection(
     val conf: Float, val cls: Int,
 )
 
-/** Telefonning o'zida ishlaydigan YOLO modeli (internetsiz). */
+/**
+ * Telefonning o'zida ishlaydigan YOLO modeli (internetsiz).
+ * Birinchi ishga tushishda telefonning eng tez hisoblash usulini (NPU/GPU - NNAPI, XNNPACK yoki oddiy CPU)
+ * o'lchab tanlaydi va eslab qoladi.
+ */
 class Detector(context: Context) : AutoCloseable {
-    private val size = 640
     private val env: OrtEnvironment = OrtEnvironment.getEnvironment()
     private val session: OrtSession
     private val inputName: String
+    private val size: Int
     private val numClasses: Int
     private val anchors: Int
 
@@ -37,33 +45,77 @@ class Detector(context: Context) : AutoCloseable {
     val isCoco: Boolean
     private val classIds: IntArray
 
-    /** Model sozlamalari (assets/model_config.txt): ishonch chegaralari va tahlil tezligi */
+    /** Model sozlamalari (assets/model_config.txt) */
     val minConf: Float
     val highConf: Float
     val newConf: Float
     val analyzeFps: Float
 
-    private val input = ByteBuffer.allocateDirect(4 * 3 * size * size).order(ByteOrder.nativeOrder()).asFloatBuffer()
-    private val pixels = IntArray(size * size)
-    private val canvasBmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-    private val canvas = Canvas(canvasBmp)
+    /** Tanlangan hisoblash usuli: nnapi | xnnpack | cpu */
+    val backend: String
+
+    private val input: FloatBuffer
+    private val pixels: IntArray
+    private val canvasBmp: Bitmap
+    private val canvas: Canvas
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private var out = FloatArray(0)
+    private val threads = max(2, min(4, Runtime.getRuntime().availableProcessors()))
 
     init {
         val bytes = context.assets.open("model.onnx").use { it.readBytes() }
-        val opts = OrtSession.SessionOptions().apply {
-            setIntraOpNumThreads(max(2, min(4, Runtime.getRuntime().availableProcessors())))
-            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+        val prefs = context.getSharedPreferences("chorva", Context.MODE_PRIVATE)
+        val key = "backend_${bytes.size}"
+        val saved = prefs.getString(key, null)
+        val crashed = prefs.getString("backend_testing", null)
+
+        var chosen: Pair<String, OrtSession>? = null
+        if (saved != null && saved != crashed) {
+            chosen = try { saved to createSession(bytes, saved) } catch (e: Throwable) { null }
         }
-        session = env.createSession(bytes, opts)
+        if (chosen == null) {
+            // Eng tez usulni o'lchab tanlash
+            val candidates = listOf("xnnpack", "nnapi", "cpu").filter { it != crashed }
+            var best: Pair<String, OrtSession>? = null
+            var bestMs = Double.MAX_VALUE
+            for (ep in candidates) {
+                try {
+                    prefs.edit().putString("backend_testing", ep).commit()
+                    val s = createSession(bytes, ep)
+                    val ms = benchmark(s)
+                    Log.i("Chorva", "backend $ep: $ms ms")
+                    if (ms < bestMs) {
+                        best?.second?.close()
+                        best = ep to s
+                        bestMs = ms
+                    } else {
+                        s.close()
+                    }
+                } catch (e: Throwable) {
+                    Log.w("Chorva", "backend $ep ishlamadi: ${e.message}")
+                }
+            }
+            prefs.edit().remove("backend_testing").commit()
+            chosen = best ?: ("cpu" to createSession(bytes, "cpu"))
+            prefs.edit().putString(key, chosen.first).apply()
+        }
+        backend = chosen.first
+        session = chosen.second
+
         inputName = session.inputNames.iterator().next()
+        val inShape = (session.inputInfo.values.first().info as TensorInfo).shape
+        size = inShape[2].toInt()
         val shape = (session.outputInfo.values.first().info as TensorInfo).shape
         numClasses = (shape[1] - 4).toInt()
         anchors = shape[2].toInt()
         isCoco = numClasses == 80
         labels = if (isCoco) mapOf(18 to "qoy") else readLabels(context, numClasses)
         classIds = labels.keys.sorted().toIntArray()
+
+        input = ByteBuffer.allocateDirect(4 * 3 * size * size).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        pixels = IntArray(size * size)
+        canvasBmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        canvas = Canvas(canvasBmp)
 
         val cfg = try {
             context.assets.open("model_config.txt").bufferedReader().readLines()
@@ -74,6 +126,38 @@ class Detector(context: Context) : AutoCloseable {
         highConf = cfg["high_conf"]?.toFloatOrNull() ?: 0.25f
         newConf = cfg["new_conf"]?.toFloatOrNull() ?: 0.3f
         analyzeFps = cfg["analyze_fps"]?.toFloatOrNull() ?: 12f
+    }
+
+    private fun createSession(bytes: ByteArray, ep: String): OrtSession {
+        val opts = OrtSession.SessionOptions()
+        opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+        when (ep) {
+            "nnapi" -> {
+                opts.addNnapi(EnumSet.of(NNAPIFlags.USE_FP16))
+                opts.setIntraOpNumThreads(threads)
+            }
+            "xnnpack" -> {
+                opts.addXnnpack(mapOf("intra_op_num_threads" to threads.toString()))
+                opts.setIntraOpNumThreads(1)
+            }
+            else -> opts.setIntraOpNumThreads(threads)
+        }
+        return env.createSession(bytes, opts)
+    }
+
+    private fun benchmark(s: OrtSession): Double {
+        val shp = (s.inputInfo.values.first().info as TensorInfo).shape
+        val n = (shp[1] * shp[2] * shp[3]).toInt()
+        val buf = ByteBuffer.allocateDirect(4 * n).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        for (i in 0 until n) buf.put(i, 0.5f)
+        val name = s.inputNames.iterator().next()
+        fun once() {
+            OnnxTensor.createTensor(env, buf, shp).use { t -> s.run(mapOf(name to t)).use { } }
+        }
+        once() // isitish
+        val t0 = System.nanoTime()
+        repeat(3) { once() }
+        return (System.nanoTime() - t0) / 3e6
     }
 
     private fun readLabels(context: Context, n: Int): Map<Int, String> {
@@ -93,10 +177,15 @@ class Detector(context: Context) : AutoCloseable {
         }
     }
 
-    /** Kadrdagi hayvonlarni topadi. Qaytaradi: topilmalar va kadr yorqinligi (0..255). */
-    fun detect(bmp: Bitmap): Pair<List<Detection>, Float> {
-        val w = bmp.width
-        val h = bmp.height
+    /**
+     * Kadrdagi hayvonlarni topadi. roi berilsa, faqat shu qism tahlil qilinadi (tezroq va aniqroq),
+     * natija koordinatalari esa butun kadrga nisbatan qaytariladi.
+     * Qaytaradi: topilmalar va yorqinlik (0..255).
+     */
+    fun detect(bmp: Bitmap, roi: Rect? = null): Pair<List<Detection>, Float> {
+        val src = roi ?: Rect(0, 0, bmp.width, bmp.height)
+        val rw = src.width()
+        val rh = src.height()
 
         // Yorqinlikni o'lchash
         val small = Bitmap.createScaledBitmap(bmp, 24, 24, true)
@@ -119,14 +208,14 @@ class Detector(context: Context) : AutoCloseable {
             )))
         } else null
 
-        // Letterbox 640x640
-        val r = min(size.toFloat() / w, size.toFloat() / h)
-        val nw = (w * r).roundToInt()
-        val nh = (h * r).roundToInt()
+        // Letterbox
+        val r = min(size.toFloat() / rw, size.toFloat() / rh)
+        val nw = (rw * r).roundToInt()
+        val nh = (rh * r).roundToInt()
         val px = (size - nw) / 2
         val py = (size - nh) / 2
         canvas.drawColor(Color.rgb(114, 114, 114))
-        canvas.drawBitmap(bmp, null, Rect(px, py, px + nw, py + nh), paint)
+        canvas.drawBitmap(bmp, src, Rect(px, py, px + nw, py + nh), paint)
         canvasBmp.getPixels(pixels, 0, size, 0, 0, size, size)
         val area = size * size
         for (i in 0 until area) {
@@ -145,6 +234,8 @@ class Detector(context: Context) : AutoCloseable {
         }
 
         val a = anchors
+        val ox = src.left.toFloat()
+        val oy = src.top.toFloat()
         val dets = ArrayList<Detection>()
         for (k in 0 until a) {
             var best = 0f
@@ -156,10 +247,10 @@ class Detector(context: Context) : AutoCloseable {
             if (best < minConf) continue
             val cx = out[k]; val cy = out[a + k]; val bw = out[2 * a + k]; val bh = out[3 * a + k]
             dets.add(Detection(
-                ((cx - bw / 2 - px) / r).coerceIn(0f, w.toFloat()),
-                ((cy - bh / 2 - py) / r).coerceIn(0f, h.toFloat()),
-                ((cx + bw / 2 - px) / r).coerceIn(0f, w.toFloat()),
-                ((cy + bh / 2 - py) / r).coerceIn(0f, h.toFloat()),
+                (ox + (cx - bw / 2 - px) / r).coerceIn(ox, ox + rw),
+                (oy + (cy - bh / 2 - py) / r).coerceIn(oy, oy + rh),
+                (ox + (cx + bw / 2 - px) / r).coerceIn(ox, ox + rw),
+                (oy + (cy + bh / 2 - py) / r).coerceIn(oy, oy + rh),
                 best, bc,
             ))
         }

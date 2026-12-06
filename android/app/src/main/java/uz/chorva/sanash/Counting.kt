@@ -13,7 +13,7 @@ class LineCounter(
     val horizontal: Boolean,
     val position: Float,
     private val lambRatio: Float,
-    private val margin: Float = 0.01f,
+    private val margin: Float = 0.02f,
 ) {
     private val lastSide = HashMap<Int, Int>()
     private val votes = HashMap<Int, HashMap<String, Float>>()

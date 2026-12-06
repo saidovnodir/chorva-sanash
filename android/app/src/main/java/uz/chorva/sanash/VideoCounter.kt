@@ -14,18 +14,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-data class CountResult(
-    val counts: Map<String, Int>,   // tur -> sof son
-    val entered: Int,
-    val exited: Int,
-    val total: Int,
-    val confidence: String,         // yuqori | o'rta | past
-    val warnings: List<String>,
-    val modelNote: String?,
-    val videoSeconds: Float,
-    val timestamp: Long = System.currentTimeMillis(),
-)
-
 class Progress(val fraction: Float, val preview: Bitmap?, val live: Map<String, Int>)
 
 /** Videoni telefonning o'zida tahlil qilib sanaydi. Internet kerak emas. */
@@ -45,32 +33,23 @@ class VideoCounter(private val context: Context) {
                 retr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toIntOrNull() ?: 0
             else 0
             val fps = if (frameCount > 0 && durMs > 0) frameCount * 1000f / durMs else 30f
-            Detector(context).use { det ->
-                val step = max(1, (fps / det.analyzeFps).roundToInt())   // sekundiga ~10-12 kadr tahlil qilinadi
-                val effFps = fps / step
-                val lambRatio = if (det.labels.values.contains("qozi")) 0f else 0.55f
-                val labels = det.labels.values.distinct().toMutableList()
-                if (lambRatio > 0f && "qozi" !in labels) labels.add(min(1, labels.size), "qozi")
 
-                val tracker = Tracker(maxAge = max(10, (effFps * 3).roundToInt()), highConf = det.highConf, newConf = det.newConf)
-                val lc = LineCounter(horizontal, position, lambRatio)
-                val stats = ConditionStats()
-                var idx = 0
+            Detector(context).use { det ->
+                val step = max(1, (fps / det.analyzeFps).roundToInt())
+                val effFps = fps / step
+                val session = CountSession(det, horizontal, position, effFps)
 
                 fun handle(bmp: Bitmap, fraction: Float) {
                     this@withContext.ensureActive()
-                    val (dets, brightness) = det.detect(bmp)
-                    val tracks = tracker.update(dets)
-                    val boxes = tracks.map {
-                        TrackBox(it.id, det.labels[it.cls] ?: "?", it.conf, it.box[0], it.box[1], it.box[2], it.box[3])
+                    val boxes = session.process(bmp)
+                    if (session.frames % 4 == 0) {
+                        onProgress(Progress(fraction, preview(bmp, boxes, session), session.liveCounts()))
                     }
-                    lc.update(idx, bmp.width, bmp.height, boxes)
-                    stats.update(brightness, dets.filter { it.conf >= det.highConf })
-                    if (idx % 4 == 0) {
-                        onProgress(Progress(fraction, preview(bmp, boxes, lc), lc.liveCounts()))
-                    }
-                    idx++
                 }
+
+                // Hayvon yo'q paytda har 3-tekshiruvdagi kadrgina tahlil qilinadi (tezlik uchun)
+                fun shouldAnalyze(i: Int): Boolean =
+                    i % step == 0 && (!session.idle || (i / step) % 3 == 0)
 
                 if (Build.VERSION.SDK_INT >= 28 && frameCount > 0) {
                     val params = MediaMetadataRetriever.BitmapParams().apply {
@@ -86,7 +65,7 @@ class VideoCounter(private val context: Context) {
                             emptyList()
                         }
                         for ((j, b) in frames.withIndex()) {
-                            if ((start + j) % step == 0) handle(b, (start + j).toFloat() / frameCount)
+                            if (shouldAnalyze(start + j)) handle(b, (start + j).toFloat() / frameCount)
                             b.recycle()
                         }
                         start += n
@@ -95,25 +74,19 @@ class VideoCounter(private val context: Context) {
                     val totalUs = durMs * 1000
                     val dtUs = (1_000_000 / det.analyzeFps).toLong()
                     var t = 0L
+                    var i = 0
                     while (t < totalUs) {
-                        retr.getFrameAtTime(t, MediaMetadataRetriever.OPTION_CLOSEST)?.let {
-                            handle(it, t.toFloat() / totalUs)
-                            it.recycle()
+                        if (!session.idle || i % 3 == 0) {
+                            retr.getFrameAtTime(t, MediaMetadataRetriever.OPTION_CLOSEST)?.let {
+                                handle(it, t.toFloat() / totalUs)
+                                it.recycle()
+                            }
                         }
                         t += dtUs
+                        i++
                     }
                 }
-
-                val lambApplied = lc.applySizeRule()
-                val (per, entered, exited) = lc.perLabel(labels)
-                val counts = LinkedHashMap<String, Int>()
-                for ((lb, arr) in per) counts[lb] = arr[0] - arr[1]
-                val sheepEntered = per["qoy"]?.get(0) ?: 0
-                val (conf, warns) = assess(stats, lc, entered, exited, sheepEntered, effFps, lambApplied, lambRatio > 0f)
-                val note = if (det.isCoco)
-                    "Hozirgi model echkini tanimaydi: qo'y va qo'zi sanaldi. Echkini ajratish uchun model o'qitiladi."
-                else null
-                CountResult(counts, entered, exited, entered - exited, conf, warns, note, durMs / 1000f)
+                session.finish(durMs / 1000f, effFps, "video")
             }
         } finally {
             retr.release()
@@ -121,35 +94,37 @@ class VideoCounter(private val context: Context) {
     }
 
     private val linePaint = Paint().apply { color = 0xFFFF0000.toInt(); strokeWidth = 5f }
+    private val bandPaint = Paint().apply { color = 0x22FFFF00 }
     private val boxPaint = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 4f }
     private val textPaint = Paint().apply { textSize = 22f; isFakeBoldText = true; isAntiAlias = true }
 
-    private fun colorOf(label: String) = when (label) {
-        "qoy" -> 0xFF3CB44B.toInt()
-        "qozi" -> 0xFF00B4FF.toInt()
-        "echki" -> 0xFFFF8C00.toInt()
-        else -> 0xFFCCCCCC.toInt()
-    }
-
-    private fun preview(bmp: Bitmap, boxes: List<TrackBox>, lc: LineCounter): Bitmap {
+    private fun preview(bmp: Bitmap, boxes: List<TrackBox>, session: CountSession): Bitmap {
         val s = 480f / bmp.width
         val pv = Bitmap.createScaledBitmap(bmp, 480, max(1, (bmp.height * s).toInt()), true)
             .copy(Bitmap.Config.ARGB_8888, true)
         val c = Canvas(pv)
-        if (lc.horizontal) {
-            val y = lc.position * pv.height
+        val roi = session.roiFor(bmp.width, bmp.height)
+        c.drawRect(roi.left * s, roi.top * s, roi.right * s, roi.bottom * s, bandPaint)
+        if (session.horizontal) {
+            val y = session.position * pv.height
             c.drawLine(0f, y, pv.width.toFloat(), y, linePaint)
         } else {
-            val x = lc.position * pv.width
+            val x = session.position * pv.width
             c.drawLine(x, 0f, x, pv.height.toFloat(), linePaint)
         }
         for (b in boxes) {
-            val lb = lc.labelOf(b.id)
-            boxPaint.color = colorOf(lb)
-            textPaint.color = colorOf(lb)
+            boxPaint.color = labelColor(b.label)
+            textPaint.color = labelColor(b.label)
             c.drawRect(b.x1 * s, b.y1 * s, b.x2 * s, b.y2 * s, boxPaint)
             c.drawText("#${b.id}", b.x1 * s + 4, b.y1 * s + 24, textPaint)
         }
         return pv
     }
+}
+
+fun labelColor(label: String): Int = when (label) {
+    "qoy" -> 0xFF3CB44B.toInt()
+    "qozi" -> 0xFF00B4FF.toInt()
+    "echki" -> 0xFFFF8C00.toInt()
+    else -> 0xFFCCCCCC.toInt()
 }

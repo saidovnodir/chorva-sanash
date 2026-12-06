@@ -21,6 +21,7 @@ class Tracker(
     private val minHits: Int = 2,
     private val highConf: Float = 0.25f,
     private val newConf: Float = 0.3f,
+    private val maxDist: Float = 0.6f,   // kadrlar orasida qancha siljishi mumkin (ramka o'lchamiga nisbatan)
 ) {
     private val tracks = ArrayList<Track>()
     private var nextId = 1
@@ -59,7 +60,7 @@ class Tracker(
             for ((di, d) in dets.withIndex()) {
                 val s = iou(p[0], p[1], p[2], p[3], d.x1, d.y1, d.x2, d.y2)
                 val dist = hypot((d.x1 + d.x2) / 2 - pcx, (d.y1 + d.y2) / 2 - pcy) / max(max(pw, ph), 1f)
-                if (s > 0.1f || dist < 0.6f) pairs.add(Triple(s - 0.3f * dist, ti, di))
+                if (s > 0.1f || dist < maxDist) pairs.add(Triple(s - 0.3f * dist, ti, di))
             }
         }
         pairs.sortByDescending { it.first }
@@ -81,4 +82,7 @@ class Tracker(
         }
         return dets.filterIndexed { i, _ -> i !in usedD }
     }
+
+    /** Hozir kuzatilayotgan (yaqinda ko'ringan) hayvonlar bormi */
+    fun hasActive(): Boolean = tracks.any { it.miss <= 2 }
 }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.*
@@ -31,6 +32,7 @@ import java.util.Locale
 sealed class Screen {
     data object Home : Screen()
     data object Record : Screen()
+    data object Live : Screen()
     data class Prepare(val uri: Uri) : Screen()
     data class Processing(val uri: Uri, val horizontal: Boolean, val pos: Float) : Screen()
     data class Result(val result: CountResult, val uri: Uri?) : Screen()
@@ -54,9 +56,14 @@ fun App() {
 
     when (val s = screen) {
         Screen.Home -> HomeScreen(
+            onLive = { screen = Screen.Live },
             onRecord = { screen = Screen.Record },
             onPicked = { screen = Screen.Prepare(it) },
             onOpen = { screen = Screen.Result(it, null) },
+        )
+        Screen.Live -> LiveScreen(
+            onDone = { r, u -> screen = Screen.Result(r, u) },
+            onBack = { screen = Screen.Home },
         )
         Screen.Record -> RecordScreen(
             onRecorded = { screen = Screen.Prepare(it) },
@@ -81,7 +88,7 @@ fun App() {
 }
 
 @Composable
-fun HomeScreen(onRecord: () -> Unit, onPicked: (Uri) -> Unit, onOpen: (CountResult) -> Unit) {
+fun HomeScreen(onLive: () -> Unit, onRecord: () -> Unit, onPicked: (Uri) -> Unit, onOpen: (CountResult) -> Unit) {
     val ctx = LocalContext.current
     val history = remember { History.load(ctx) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -98,10 +105,18 @@ fun HomeScreen(onRecord: () -> Unit, onPicked: (Uri) -> Unit, onOpen: (CountResu
         Text("Qo'y, qo'zi va echkilarni darvozadan o'tish videosi bo'yicha sanaydi. Internet kerak emas.")
         Spacer(Modifier.height(8.dp))
 
-        Button(onClick = onRecord, modifier = Modifier.fillMaxWidth().height(72.dp)) {
+        Button(onClick = onLive, modifier = Modifier.fillMaxWidth().height(84.dp)) {
+            Icon(Icons.Default.Bolt, null)
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text("Jonli sanash", fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                Text("natija darhol tayyor", fontSize = 13.sp)
+            }
+        }
+        OutlinedButton(onClick = onRecord, modifier = Modifier.fillMaxWidth().height(64.dp)) {
             Icon(Icons.Default.Videocam, null)
             Spacer(Modifier.width(12.dp))
-            Text("Videoga olish", fontSize = 20.sp)
+            Text("Videoga olib, keyin sanash", fontSize = 17.sp)
         }
         OutlinedButton(
             onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) },
@@ -136,7 +151,11 @@ fun HomeScreen(onRecord: () -> Unit, onPicked: (Uri) -> Unit, onOpen: (CountResu
                     ) {
                         Column {
                             Text(fmt.format(Date(r.timestamp)), fontSize = 14.sp)
-                            Text("Ishonch: ${r.confidence}", fontSize = 13.sp, color = confidenceColor(r.confidence))
+                            Text(
+                                "Ishonch: ${r.confidence}" + (if (r.corrected) " • tuzatilgan" else "") +
+                                    (if (r.mode == "jonli") " • jonli" else ""),
+                                fontSize = 13.sp, color = confidenceColor(r.confidence),
+                            )
                         }
                         Text("${r.total} ta", fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     }

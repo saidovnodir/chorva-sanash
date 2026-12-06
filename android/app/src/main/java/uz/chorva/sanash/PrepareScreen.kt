@@ -153,20 +153,63 @@ fun ProcessingScreen(
 
 @Composable
 fun ResultScreen(r: CountResult, onRecount: (() -> Unit)?, onDone: () -> Unit) {
+    val ctx = LocalContext.current
     val fmt = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()) }
+    val edited = remember(r.timestamp) { mutableStateMapOf<String, Int>().apply { putAll(r.counts) } }
+    var saved by remember(r.timestamp) { mutableStateOf(false) }
+    val changed = edited.any { (k, v) -> r.counts[k] != v }
+    val total = edited.values.sum()
+
     Column(
         Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text("Natija", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text(fmt.format(Date(r.timestamp)) + "  •  video ${r.videoSeconds.toInt()} s", fontSize = 13.sp)
+        Text(
+            fmt.format(Date(r.timestamp)) + "  •  ${r.videoSeconds.toInt()} s" +
+                (if (r.mode == "jonli") "  •  jonli sanash" else "") +
+                (if (r.corrected) "  •  qo'lda tuzatilgan" else ""),
+            fontSize = 13.sp,
+        )
         Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                r.counts.forEach { (tur, son) -> CountRow(turNomi(tur), son) }
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                r.counts.keys.forEach { tur ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(turNomi(tur), fontSize = 22.sp, modifier = Modifier.weight(1f))
+                        OutlinedButton(
+                            onClick = { edited[tur] = (edited[tur] ?: 0) - 1; saved = false },
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.size(44.dp),
+                        ) { Text("−", fontSize = 22.sp) }
+                        Text(
+                            "${edited[tur] ?: 0}", fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.widthIn(min = 64.dp).padding(horizontal = 8.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                        OutlinedButton(
+                            onClick = { edited[tur] = (edited[tur] ?: 0) + 1; saved = false },
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.size(44.dp),
+                        ) { Text("+", fontSize = 22.sp) }
+                    }
+                }
                 HorizontalDivider()
-                CountRow("JAMI", r.total, bold = true)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("JAMI", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text("$total", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
+        if (changed && !saved) {
+            Button(
+                onClick = {
+                    History.update(ctx, r.copy(counts = LinkedHashMap(edited), total = total, corrected = true))
+                    saved = true
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Tuzatishni saqlash") }
+        }
+        if (saved) Text("Tuzatish saqlandi ✓", color = Color(0xFF2E7D32))
         Text("Kirdi: ${r.entered}   •   Qaytib chiqdi: ${r.exited}")
         Text(
             "Sanoqqa ishonch: ${r.confidence.uppercase()}",
@@ -182,17 +225,9 @@ fun ResultScreen(r: CountResult, onRecount: (() -> Unit)?, onDone: () -> Unit) {
         }
         r.modelNote?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.tertiary) }
         onRecount?.let {
-            OutlinedButton(onClick = it, modifier = Modifier.fillMaxWidth()) { Text("Chiziqni o'zgartirib qayta sanash") }
+            OutlinedButton(onClick = it, modifier = Modifier.fillMaxWidth()) { Text("Saqlangan videoni qayta sanash") }
         }
         Button(onClick = onDone, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Bosh sahifa") }
-    }
-}
-
-@Composable
-private fun CountRow(name: String, value: Int, bold: Boolean = false) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(name, fontSize = 22.sp, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
-        Text("$value", fontSize = 22.sp, fontWeight = FontWeight.Bold)
     }
 }
 
