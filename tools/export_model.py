@@ -22,13 +22,15 @@ def main():
     m = YOLOWorld("yolov8s-worldv2.pt")
     m.set_classes(CLASSES)
     m.save("chorva_world.pt")
-    onnx_path = YOLO("chorva_world.pt").export(format="onnx", imgsz=416, simplify=True)
+    onnx_path = YOLO("chorva_world.pt").export(format="onnx", imgsz=416, dynamic=True, simplify=True)
 
     # Tekshirish: chiqish shakli [1, 4+2, N] bo'lishi kerak
     import onnxruntime as ort
     s = ort.InferenceSession(str(onnx_path))
+    # Dinamik kirish: kvadrat va tasma shakllari ishlashini tekshirish
     out = s.run(None, {s.get_inputs()[0].name: np.zeros((1, 3, 416, 416), np.float32)})[0]
-    print("ONNX chiqish shakli:", out.shape)
+    out2 = s.run(None, {s.get_inputs()[0].name: np.zeros((1, 3, 224, 416), np.float32)})[0]
+    print("ONNX chiqish shakli:", out.shape, out2.shape)
     if out.ndim != 3 or out.shape[1] != 4 + len(CLASSES):
         sys.exit(f"Kutilmagan chiqish shakli: {out.shape}")
 
@@ -37,7 +39,7 @@ def main():
     (ASSETS / "labels.txt").write_text("\n".join(CLASSES) + "\n")
     # YOLO-World ishonch qiymatlari odatdagidan pastroq bo'ladi
     (ASSETS / "model_config.txt").write_text(
-        "min_conf=0.06\nhigh_conf=0.18\nnew_conf=0.22\nanalyze_fps=12\n"
+        "min_conf=0.06\nhigh_conf=0.18\nnew_conf=0.22\nanalyze_fps=8\nimgsz=416\n"
     )
     (ROOT / "model_info.txt").write_text(
         "Model: YOLO-World (yolov8s-worldv2), sinflar: qo'y, echki. Qo'zi o'lchamidan ajratiladi.\n"

@@ -36,9 +36,11 @@ class Detector(context: Context) : AutoCloseable {
     private val env: OrtEnvironment = OrtEnvironment.getEnvironment()
     private val session: OrtSession
     private val inputName: String
+    /** Model istalgan o'lchamdagi (to'g'ri burchakli) kirishni qabul qiladimi */
+    private val dynamic: Boolean
+    /** Asosiy o'lcham (uzun tomon) */
     private val size: Int
     private val numClasses: Int
-    private val anchors: Int
 
     /** sinf raqami -> tur nomi (qoy, qozi, echki) */
     val labels: Map<Int, String>
@@ -54,10 +56,13 @@ class Detector(context: Context) : AutoCloseable {
     /** Tanlangan hisoblash usuli: nnapi | xnnpack | cpu */
     val backend: String
 
-    private val input: FloatBuffer
-    private val pixels: IntArray
-    private val canvasBmp: Bitmap
-    private val canvas: Canvas
+    // Kirish buferlari (o'lcham o'zgarganda qayta yaratiladi)
+    private var curW = 0
+    private var curH = 0
+    private var input: FloatBuffer = ByteBuffer.allocateDirect(4).asFloatBuffer()
+    private var pixels = IntArray(0)
+    private var canvasBmp: Bitmap? = null
+    private var canvas: Canvas? = null
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private var out = FloatArray(0)
     private val threads = max(2, min(4, Runtime.getRuntime().availableProcessors()))
@@ -104,18 +109,11 @@ class Detector(context: Context) : AutoCloseable {
 
         inputName = session.inputNames.iterator().next()
         val inShape = (session.inputInfo.values.first().info as TensorInfo).shape
-        size = inShape[2].toInt()
         val shape = (session.outputInfo.values.first().info as TensorInfo).shape
         numClasses = (shape[1] - 4).toInt()
-        anchors = shape[2].toInt()
         isCoco = numClasses == 80
         labels = if (isCoco) mapOf(18 to "qoy") else readLabels(context, numClasses)
         classIds = labels.keys.sorted().toIntArray()
-
-        input = ByteBuffer.allocateDirect(4 * 3 * size * size).order(ByteOrder.nativeOrder()).asFloatBuffer()
-        pixels = IntArray(size * size)
-        canvasBmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        canvas = Canvas(canvasBmp)
 
         val cfg = try {
             context.assets.open("model_config.txt").bufferedReader().readLines()
@@ -125,7 +123,9 @@ class Detector(context: Context) : AutoCloseable {
         minConf = cfg["min_conf"]?.toFloatOrNull() ?: 0.1f
         highConf = cfg["high_conf"]?.toFloatOrNull() ?: 0.25f
         newConf = cfg["new_conf"]?.toFloatOrNull() ?: 0.3f
-        analyzeFps = cfg["analyze_fps"]?.toFloatOrNull() ?: 12f
+        analyzeFps = cfg["analyze_fps"]?.toFloatOrNull() ?: 10f
+        dynamic = inShape[2] <= 0 || inShape[3] <= 0
+        size = if (dynamic) (cfg["imgsz"]?.toIntOrNull() ?: 416) else inShape[2].toInt()
     }
 
     private fun createSession(bytes: ByteArray, ep: String): OrtSession {
@@ -146,7 +146,9 @@ class Detector(context: Context) : AutoCloseable {
     }
 
     private fun benchmark(s: OrtSession): Double {
-        val shp = (s.inputInfo.values.first().info as TensorInfo).shape
+        val raw = (s.inputInfo.values.first().info as TensorInfo).shape
+        val base = 416L
+        val shp = longArrayOf(1, 3, if (raw[2] > 0) raw[2] else base, if (raw[3] > 0) raw[3] else base)
         val n = (shp[1] * shp[2] * shp[3]).toInt()
         val buf = ByteBuffer.allocateDirect(4 * n).order(ByteOrder.nativeOrder()).asFloatBuffer()
         for (i in 0 until n) buf.put(i, 0.5f)
@@ -208,16 +210,22 @@ class Detector(context: Context) : AutoCloseable {
             )))
         } else null
 
-        // Letterbox
+        // Letterbox: uzun tomon = size. Dinamik modelda kirish tasma shaklida (32 ga karrali) bo'ladi -
+        // shunda faqat kerakli qism hisoblanadi va tezroq ishlaydi.
         val r = min(size.toFloat() / rw, size.toFloat() / rh)
-        val nw = (rw * r).roundToInt()
-        val nh = (rh * r).roundToInt()
-        val px = (size - nw) / 2
-        val py = (size - nh) / 2
-        canvas.drawColor(Color.rgb(114, 114, 114))
-        canvas.drawBitmap(bmp, src, Rect(px, py, px + nw, py + nh), paint)
-        canvasBmp.getPixels(pixels, 0, size, 0, 0, size, size)
-        val area = size * size
+        val nw = max(1, (rw * r).roundToInt())
+        val nh = max(1, (rh * r).roundToInt())
+        val tw = if (dynamic) ((nw + 31) / 32) * 32 else size
+        val th = if (dynamic) ((nh + 31) / 32) * 32 else size
+        ensureBuffers(tw, th)
+        val cv = canvas!!
+        val cb = canvasBmp!!
+        val px = (tw - nw) / 2
+        val py = (th - nh) / 2
+        cv.drawColor(Color.rgb(114, 114, 114))
+        cv.drawBitmap(bmp, src, Rect(px, py, px + nw, py + nh), paint)
+        cb.getPixels(pixels, 0, tw, 0, 0, tw, th)
+        val area = tw * th
         for (i in 0 until area) {
             val p = pixels[i]
             input.put(i, ((p shr 16) and 0xFF) / 255f)
@@ -225,15 +233,17 @@ class Detector(context: Context) : AutoCloseable {
             input.put(2 * area + i, (p and 0xFF) / 255f)
         }
 
-        OnnxTensor.createTensor(env, input, longArrayOf(1, 3, size.toLong(), size.toLong())).use { t ->
+        var a = 0
+        OnnxTensor.createTensor(env, input, longArrayOf(1, 3, th.toLong(), tw.toLong())).use { t ->
             session.run(mapOf(inputName to t)).use { res ->
-                val fb = (res[0] as OnnxTensor).floatBuffer
+                val ot = res[0] as OnnxTensor
+                a = ot.info.shape[2].toInt()
+                val fb = ot.floatBuffer
                 if (out.size != fb.remaining()) out = FloatArray(fb.remaining())
                 fb.get(out)
             }
         }
 
-        val a = anchors
         val ox = src.left.toFloat()
         val oy = src.top.toFloat()
         val dets = ArrayList<Detection>()
@@ -263,9 +273,21 @@ class Detector(context: Context) : AutoCloseable {
         return keep to brightness
     }
 
+    private fun ensureBuffers(w: Int, h: Int) {
+        if (w == curW && h == curH && canvasBmp != null) return
+        canvasBmp?.recycle()
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        canvasBmp = bmp
+        canvas = Canvas(bmp)
+        pixels = IntArray(w * h)
+        input = ByteBuffer.allocateDirect(4 * 3 * w * h).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        curW = w
+        curH = h
+    }
+
     override fun close() {
         session.close()
-        canvasBmp.recycle()
+        canvasBmp?.recycle()
     }
 }
 

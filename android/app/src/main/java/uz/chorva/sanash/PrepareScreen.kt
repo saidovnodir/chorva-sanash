@@ -30,12 +30,13 @@ import java.util.Locale
 
 /** Videoning kadrida sanash chizig'ini belgilash */
 @Composable
-fun PrepareScreen(uri: Uri, onStart: (Boolean, Float) -> Unit, onBack: () -> Unit) {
+fun PrepareScreen(uri: Uri, onStart: (Boolean, Float, Float) -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
     var frame by remember { mutableStateOf<Bitmap?>(null) }
     var failed by remember { mutableStateOf(false) }
     var horizontal by remember { mutableStateOf(true) }
     var pos by remember { mutableFloatStateOf(0.5f) }
+    var thick by remember { mutableFloatStateOf(0.1f) }
 
     LaunchedEffect(uri) {
         frame = withContext(Dispatchers.IO) {
@@ -56,21 +57,13 @@ fun PrepareScreen(uri: Uri, onStart: (Boolean, Float) -> Unit, onBack: () -> Uni
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Sanash chizig'ini belgilang", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Text("Qizil chiziqni hayvonlar albatta kesib o'tadigan joyga, darvozaning chiqish tomoniga qo'ying.")
+        Text("Qizil zonani hayvonlar albatta kesib o'tadigan joyga qo'ying. Hayvon zonani to'liq kesib o'tgandagina sanaladi.")
 
         val bmp = frame
         when {
             bmp != null -> Box(Modifier.fillMaxWidth().aspectRatio(bmp.width.toFloat() / bmp.height)) {
                 Image(bmp.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
-                Canvas(Modifier.fillMaxSize()) {
-                    if (horizontal) {
-                        val y = size.height * pos
-                        drawLine(Color.Red, Offset(0f, y), Offset(size.width, y), strokeWidth = 8f)
-                    } else {
-                        val x = size.width * pos
-                        drawLine(Color.Red, Offset(x, 0f), Offset(x, size.height), strokeWidth = 8f)
-                    }
-                }
+                Canvas(Modifier.fillMaxSize()) { drawZone(horizontal, pos, thick, 0f, 0f, size.width, size.height) }
             }
             failed -> Text("Videoni ochib bo'lmadi.", color = MaterialTheme.colorScheme.error)
             else -> Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
@@ -82,11 +75,13 @@ fun PrepareScreen(uri: Uri, onStart: (Boolean, Float) -> Unit, onBack: () -> Uni
             FilterChip(selected = horizontal, onClick = { horizontal = true }, label = { Text("Gorizontal chiziq") })
             FilterChip(selected = !horizontal, onClick = { horizontal = false }, label = { Text("Vertikal chiziq") })
         }
-        Text("Chiziq o'rni: ${(pos * 100).toInt()}%")
-        Slider(value = pos, onValueChange = { pos = it }, valueRange = 0.05f..0.95f)
+        Text("Zona o'rni: ${(pos * 100).toInt()}%")
+        Slider(value = pos, onValueChange = { pos = it }, valueRange = 0.1f..0.9f)
+        Text("Zona qalinligi: ${(thick * 100).toInt()}%  (qalinroq - tebranish va tiqilinchga chidamliroq)")
+        Slider(value = thick, onValueChange = { thick = it }, valueRange = 0.02f..0.3f)
 
         Button(
-            onClick = { onStart(horizontal, pos) },
+            onClick = { onStart(horizontal, pos, thick) },
             enabled = frame != null,
             modifier = Modifier.fillMaxWidth().height(60.dp),
         ) { Text("Sanashni boshlash", fontSize = 18.sp) }
@@ -97,7 +92,7 @@ fun PrepareScreen(uri: Uri, onStart: (Boolean, Float) -> Unit, onBack: () -> Uni
 /** Telefonning o'zida sanash jarayoni */
 @Composable
 fun ProcessingScreen(
-    uri: Uri, horizontal: Boolean, pos: Float,
+    uri: Uri, horizontal: Boolean, pos: Float, thick: Float,
     onDone: (CountResult) -> Unit, onCancel: () -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -114,7 +109,7 @@ fun ProcessingScreen(
 
     LaunchedEffect(uri) {
         try {
-            val r = VideoCounter(ctx).run(uri, horizontal, pos) { p ->
+            val r = VideoCounter(ctx).run(uri, horizontal, pos, thick) { p ->
                 progress = p.fraction
                 p.preview?.let { preview = it }
                 live = p.live
@@ -210,7 +205,7 @@ fun ResultScreen(r: CountResult, onRecount: (() -> Unit)?, onDone: () -> Unit) {
             ) { Text("Tuzatishni saqlash") }
         }
         if (saved) Text("Tuzatish saqlandi ✓", color = Color(0xFF2E7D32))
-        Text("Kirdi: ${r.entered}   •   Qaytib chiqdi: ${r.exited}")
+        Text("Sanaldi: ${r.entered}" + (if (r.exited > 0) "   •   teskari yo'nalishda: ${r.exited} (qo'shilmadi)" else ""))
         Text(
             "Sanoqqa ishonch: ${r.confidence.uppercase()}",
             color = confidenceColor(r.confidence), fontWeight = FontWeight.Bold, fontSize = 18.sp,
@@ -237,4 +232,22 @@ private fun turNomi(t: String) = when (t) {
     "echki" -> "Echki"
     "uloq" -> "Uloq"
     else -> t
+}
+
+/** Sanash zonasini chizish: yarim shaffof qizil tasma va o'rtasida chiziq */
+fun androidx.compose.ui.graphics.drawscope.DrawScope.drawZone(
+    horizontal: Boolean, pos: Float, thick: Float, ox: Float, oy: Float, w: Float, h: Float,
+) {
+    val zone = Color(0x55FF0000)
+    if (horizontal) {
+        val y = oy + pos * h
+        val half = thick / 2 * h
+        drawRect(zone, Offset(ox, y - half), androidx.compose.ui.geometry.Size(w, 2 * half))
+        drawLine(Color.Red, Offset(ox, y), Offset(ox + w, y), strokeWidth = 5f)
+    } else {
+        val x = ox + pos * w
+        val half = thick / 2 * w
+        drawRect(zone, Offset(x - half, oy), androidx.compose.ui.geometry.Size(2 * half, h))
+        drawLine(Color.Red, Offset(x, oy), Offset(x, oy + h), strokeWidth = 5f)
+    }
 }

@@ -29,8 +29,10 @@ class CountSession(
     val horizontal: Boolean,
     val position: Float,
     fpsHint: Float,
+    /** Sanash zonasi qalinligi (kadr o'lchamiga nisbatan, 0.02..0.3) */
+    val thickness: Float = 0.1f,
 ) {
-    private val lambRatio = if (det.labels.values.contains("qozi")) 0f else 0.55f
+    private val lambRatio = if (det.labels.values.contains("qozi")) 0f else 0.5f
     private val labels: List<String> = det.labels.values.distinct().toMutableList().also {
         if (lambRatio > 0f && "qozi" !in it) it.add(min(1, it.size), "qozi")
     }
@@ -40,7 +42,7 @@ class CountSession(
         newConf = det.newConf,
         maxDist = if (fpsHint < 8f) 1.2f else 0.7f,
     )
-    val lc = LineCounter(horizontal, position, lambRatio)
+    val lc = LineCounter(horizontal, position, lambRatio, margin = thickness / 2)
     private val stats = ConditionStats()
     var frames = 0
         private set
@@ -48,7 +50,7 @@ class CountSession(
 
     /** Chiziq atrofidagi tasma: faqat shu qism tahlil qilinadi (tezroq va aniqroq) */
     fun roiFor(w: Int, h: Int): Rect {
-        val band = 0.24f
+        val band = max(0.3f, thickness / 2 + 0.2f)
         return if (horizontal) {
             val y1 = ((position - band).coerceAtLeast(0f) * h).toInt()
             val y2 = ((position + band).coerceAtMost(1f) * h).toInt()
@@ -88,12 +90,12 @@ class CountSession(
         val lambApplied = lc.applySizeRule()
         val (per, entered, exited) = lc.perLabel(labels)
         val counts = LinkedHashMap<String, Int>()
-        for ((lb, arr) in per) counts[lb] = arr[0] - arr[1]
+        for ((lb, arr) in per) counts[lb] = arr[0]
         val sheepEntered = per["qoy"]?.get(0) ?: 0
         val (conf, warns) = assess(stats, lc, entered, exited, sheepEntered, fps, lambApplied, lambRatio > 0f)
         val note = if (det.isCoco)
             "Hozirgi model echkini tanimaydi: qo'y va qo'zi sanaldi."
         else null
-        return CountResult(counts, entered, exited, entered - exited, conf, warns, note, seconds, mode = mode)
+        return CountResult(counts, entered, exited, entered, conf, warns, note, seconds, mode = mode)
     }
 }

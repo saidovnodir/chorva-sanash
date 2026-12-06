@@ -34,7 +34,7 @@ sealed class Screen {
     data object Record : Screen()
     data object Live : Screen()
     data class Prepare(val uri: Uri) : Screen()
-    data class Processing(val uri: Uri, val horizontal: Boolean, val pos: Float) : Screen()
+    data class Processing(val uri: Uri, val horizontal: Boolean, val pos: Float, val thick: Float) : Screen()
     data class Result(val result: CountResult, val uri: Uri?) : Screen()
 }
 
@@ -71,11 +71,11 @@ fun App() {
         )
         is Screen.Prepare -> PrepareScreen(
             uri = s.uri,
-            onStart = { h, p -> screen = Screen.Processing(s.uri, h, p) },
+            onStart = { h, p, t -> screen = Screen.Processing(s.uri, h, p, t) },
             onBack = { screen = Screen.Home },
         )
         is Screen.Processing -> ProcessingScreen(
-            uri = s.uri, horizontal = s.horizontal, pos = s.pos,
+            uri = s.uri, horizontal = s.horizontal, pos = s.pos, thick = s.thick,
             onDone = { screen = Screen.Result(it, s.uri) },
             onCancel = { screen = Screen.Prepare(s.uri) },
         )

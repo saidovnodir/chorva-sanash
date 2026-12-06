@@ -90,6 +90,7 @@ fun LiveScreen(onDone: (CountResult, Uri?) -> Unit, onBack: () -> Unit) {
 
     var horizontal by remember { mutableStateOf(true) }
     var pos by remember { mutableFloatStateOf(0.5f) }
+    var thick by remember { mutableFloatStateOf(0.1f) }
     var running by remember { mutableStateOf(false) }
     var finishing by remember { mutableStateOf(false) }
     var boxes by remember { mutableStateOf<List<TrackBox>>(emptyList()) }
@@ -223,7 +224,7 @@ fun LiveScreen(onDone: (CountResult, Uri?) -> Unit, onBack: () -> Unit) {
             }
         }
         // Telefon sekin bo'lsa ham kuzatuv uzilmasin: taxminiy tezlik 6 kadr/s
-        session.set(CountSession(d, horizontal, pos, fpsHint = 6f))
+        session.set(CountSession(d, horizontal, pos, fpsHint = 6f, thickness = thick))
         running = true
     }
 
@@ -253,18 +254,15 @@ fun LiveScreen(onDone: (CountResult, Uri?) -> Unit, onBack: () -> Unit) {
             val sc = min(size.width / iw, size.height / ih)
             val ox = (size.width - iw * sc) / 2
             val oy = (size.height - ih * sc) / 2
-            val band = 0.24f
+            val band = maxOf(0.3f, thick / 2 + 0.2f)
             if (horizontal) {
-                val y = oy + pos * ih * sc
-                drawRect(Color(0x22FFFF00), Offset(ox, oy + (pos - band).coerceAtLeast(0f) * ih * sc),
+                drawRect(Color(0x18FFFF00), Offset(ox, oy + (pos - band).coerceAtLeast(0f) * ih * sc),
                     GSize(iw * sc, (min(pos + band, 1f) - (pos - band).coerceAtLeast(0f)) * ih * sc))
-                drawLine(Color.Red, Offset(ox, y), Offset(ox + iw * sc, y), strokeWidth = 8f)
             } else {
-                val x = ox + pos * iw * sc
-                drawRect(Color(0x22FFFF00), Offset(ox + (pos - band).coerceAtLeast(0f) * iw * sc, oy),
+                drawRect(Color(0x18FFFF00), Offset(ox + (pos - band).coerceAtLeast(0f) * iw * sc, oy),
                     GSize((min(pos + band, 1f) - (pos - band).coerceAtLeast(0f)) * iw * sc, ih * sc))
-                drawLine(Color.Red, Offset(x, oy), Offset(x, oy + ih * sc), strokeWidth = 8f)
             }
+            drawZone(horizontal, pos, thick, ox, oy, iw * sc, ih * sc)
             if (running) {
                 for (b in boxes) {
                     drawRect(
@@ -325,12 +323,15 @@ fun LiveScreen(onDone: (CountResult, Uri?) -> Unit, onBack: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().height(64.dp),
                 ) { Text("To'xtatish va natija", fontSize = 20.sp) }
                 else -> {
-                    Text("Qizil chiziqni darvozaning chiqish tomoniga qo'ying", color = Color.White)
+                    Text("Qizil zonani darvozaning chiqish tomoniga qo'ying", color = Color.White)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = horizontal, onClick = { horizontal = true }, label = { Text("Gorizontal", color = Color.White) })
                         FilterChip(selected = !horizontal, onClick = { horizontal = false }, label = { Text("Vertikal", color = Color.White) })
                     }
+                    Text("Zona o'rni: ${(pos * 100).toInt()}%", color = Color.White, fontSize = 13.sp)
                     Slider(value = pos, onValueChange = { pos = it }, valueRange = 0.1f..0.9f)
+                    Text("Zona qalinligi: ${(thick * 100).toInt()}%", color = Color.White, fontSize = 13.sp)
+                    Slider(value = thick, onValueChange = { thick = it }, valueRange = 0.02f..0.3f)
                     Button(
                         onClick = { start() },
                         shape = RoundedCornerShape(12.dp),
