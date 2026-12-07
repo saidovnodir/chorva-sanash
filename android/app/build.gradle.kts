@@ -12,8 +12,10 @@ android {
         applicationId = "uz.chorva.sanash"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2"
+        // Har bir GitHub yig'ilishi raqami bo'yicha versiya (yangilash oddiy o'rnatish bilan bo'lishi uchun)
+        val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
+        versionCode = 100 + run
+        versionName = "build-$run"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }

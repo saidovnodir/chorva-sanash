@@ -102,6 +102,10 @@ fun HomeScreen(onLive: () -> Unit, onRecord: () -> Unit, onPicked: (Uri) -> Unit
     ) {
         Spacer(Modifier.height(16.dp))
         Text("Chorva sanash", fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        val version = remember {
+            try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName } catch (e: Exception) { "?" }
+        }
+        Text("Versiya: $version", fontSize = 13.sp, color = Color.Gray)
         Text("Qo'y, qo'zi va echkilarni darvozadan o'tish videosi bo'yicha sanaydi. Internet kerak emas.")
         Spacer(Modifier.height(8.dp))
 
