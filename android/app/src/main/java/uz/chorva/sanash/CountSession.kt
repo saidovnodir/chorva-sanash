@@ -32,7 +32,8 @@ class CountSession(
     /** Sanash zonasi qalinligi (kadr o'lchamiga nisbatan, 0.02..0.3) */
     val thickness: Float = 0.1f,
 ) {
-    private val lambRatio = if (det.labels.values.contains("qozi")) 0f else 0.5f
+    // Qo'zini o'lchamidan ajratish faqat qo'y alohida sinf bo'lganda (o'qitilgan model) ishlatiladi
+    private val lambRatio = if (det.labels.values.contains("qozi") || !det.labels.values.contains("qoy")) 0f else 0.5f
     private val labels: List<String> = det.labels.values.distinct().toMutableList().also {
         if (lambRatio > 0f && "qozi" !in it) it.add(min(1, it.size), "qozi")
     }
@@ -94,7 +95,7 @@ class CountSession(
         val sheepEntered = per["qoy"]?.get(0) ?: 0
         val (conf, warns) = assess(stats, lc, entered, exited, sheepEntered, fps, lambApplied, lambRatio > 0f)
         val note = if (det.isCoco)
-            "Hozirgi model echkini tanimaydi: qo'y va qo'zi sanaldi."
+            "Qo'y va echkilar birga sanaldi (it sanalmaydi). Turlarga ajratish uchun model sizning videolaringizda o'qitiladi."
         else null
         return CountResult(counts, entered, exited, entered, conf, warns, note, seconds, mode = mode)
     }

@@ -281,7 +281,7 @@ fun LiveScreen(onDone: (CountResult, Uri?) -> Unit, onBack: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth()) {
-                val shown = if (live.isEmpty()) mapOf("qoy" to 0, "qozi" to 0, "echki" to 0) else live
+                val shown = if (live.isEmpty()) mapOf("hayvon" to 0) else live
                 shown.forEach { (k, v) ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("$v", color = Color(labelColor(k)), fontSize = 34.sp, fontWeight = FontWeight.Bold)
@@ -330,7 +330,7 @@ fun LiveScreen(onDone: (CountResult, Uri?) -> Unit, onBack: () -> Unit) {
                     }
                     Text("Zona o'rni: ${(pos * 100).toInt()}%", color = Color.White, fontSize = 13.sp)
                     Slider(value = pos, onValueChange = { pos = it }, valueRange = 0.1f..0.9f)
-                    Text("Zona qalinligi: ${(thick * 100).toInt()}%", color = Color.White, fontSize = 13.sp)
+                    Text("Zona qalinligi: ${(thick * 100).toInt()}% (eng yaxshisi 8–15%)", color = Color.White, fontSize = 13.sp)
                     Slider(value = thick, onValueChange = { thick = it }, valueRange = 0.02f..0.3f)
                     Button(
                         onClick = { start() },
@@ -348,5 +348,6 @@ private fun turNomiLive(t: String) = when (t) {
     "qoy" -> "Qo'y"
     "qozi" -> "Qo'zi"
     "echki" -> "Echki"
+    "hayvon" -> "Qo'y va echki"
     else -> t
 }

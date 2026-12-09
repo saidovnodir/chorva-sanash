@@ -106,7 +106,7 @@ fun HomeScreen(onLive: () -> Unit, onRecord: () -> Unit, onPicked: (Uri) -> Unit
             try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName } catch (e: Exception) { "?" }
         }
         Text("Versiya: $version", fontSize = 13.sp, color = Color.Gray)
-        Text("Qo'y, qo'zi va echkilarni darvozadan o'tish videosi bo'yicha sanaydi. Internet kerak emas.")
+        Text("Darvozadan o'tgan qo'y va echkilarni sanaydi. Internet kerak emas.")
         Spacer(Modifier.height(8.dp))
 
         Button(onClick = onLive, modifier = Modifier.fillMaxWidth().height(84.dp)) {
@@ -135,8 +135,8 @@ fun HomeScreen(onLive: () -> Unit, onRecord: () -> Unit, onPicked: (Uri) -> Unit
             Column(Modifier.padding(16.dp)) {
                 Text("Yaxshi natija uchun", fontWeight = FontWeight.Bold)
                 Text(
-                    "• Telefonni shtativga yoki ustunga mahkamlang\n" +
-                        "• Darvozaga TEPADAN qarating (2,5–4 m balandlikdan)\n" +
+                    "• Kamera QIMIRLAMASIN: shtativ yoki ustunga mahkamlang\n" +
+                        "• Darvozaga tepadan yoki yondan qarating\n" +
                         "• Yo'lakni 1–1,5 m ga toraytiring\n" +
                         "• Kunduzi, yorug'da oling"
                 )

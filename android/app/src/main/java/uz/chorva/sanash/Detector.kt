@@ -112,7 +112,8 @@ class Detector(context: Context) : AutoCloseable {
         val shape = (session.outputInfo.values.first().info as TensorInfo).shape
         numClasses = (shape[1] - 4).toInt()
         isCoco = numClasses == 80
-        labels = if (isCoco) mapOf(18 to "qoy") else readLabels(context, numClasses)
+        // COCO: echkilar ham "sheep"(18) yoki ba'zan "cow"(19) deb topiladi; it(16) sanalmaydi
+        labels = if (isCoco) mapOf(18 to "hayvon", 19 to "hayvon") else readLabels(context, numClasses)
         classIds = labels.keys.sorted().toIntArray()
 
         val cfg = try {

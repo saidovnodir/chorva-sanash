@@ -77,7 +77,7 @@ fun PrepareScreen(uri: Uri, onStart: (Boolean, Float, Float) -> Unit, onBack: ()
         }
         Text("Zona o'rni: ${(pos * 100).toInt()}%")
         Slider(value = pos, onValueChange = { pos = it }, valueRange = 0.1f..0.9f)
-        Text("Zona qalinligi: ${(thick * 100).toInt()}%  (qalinroq - tebranish va tiqilinchga chidamliroq)")
+        Text("Zona qalinligi: ${(thick * 100).toInt()}%  (sinovlarda eng yaxshisi 8–15%)")
         Slider(value = thick, onValueChange = { thick = it }, valueRange = 0.02f..0.3f)
 
         Button(
@@ -231,6 +231,7 @@ private fun turNomi(t: String) = when (t) {
     "qozi" -> "Qo'zi"
     "echki" -> "Echki"
     "uloq" -> "Uloq"
+    "hayvon" -> "Qo'y va echki"
     else -> t
 }
 
